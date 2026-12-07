@@ -1,17 +1,10 @@
 package fr.ynov.catalogue;
 
-import fr.ynov.catalogue.repository.ProduitRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.transaction.annotation.Transactional;
 
-import static fr.ynov.catalogue.SecuriteP1Test.PRODUIT_JSON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -27,16 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Corrections P2 de l'audit : contrat REST (ressources, verbes, codes, versioning).
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@Transactional
-class ContratRestP2Test {
-
-    @Autowired
-    MockMvc mvc;
-
-    @Autowired
-    ProduitRepository repo;
+class ContratRestP2Test extends ApiTestBase {
 
     // A1, A2, I1 : ressource au pluriel, id dans le chemin, version dans l'URI
 
@@ -49,7 +33,7 @@ class ContratRestP2Test {
 
     @Test
     void trouver_parIdDansLeChemin() throws Exception {
-        mvc.perform(get("/api/v1/produits/3"))
+        mvc.perform(get(uri("ECRAN-03")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reference", is("ECRAN-03")));
     }
@@ -89,7 +73,7 @@ class ContratRestP2Test {
                 .andExpect(jsonPath("$.reference", is("WEBCAM-06")))
                 .andReturn();
         String location = resultat.getResponse().getHeader("Location");
-        assertThat(location).matches(".*/api/v1/produits/\\d+$");
+        assertThat(location).matches(".*/api/v1/produits/[0-9a-f-]{36}$");
         mvc.perform(get(location)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.reference", is("WEBCAM-06")));
     }
@@ -99,7 +83,8 @@ class ContratRestP2Test {
     @Test
     @WithMockUser(roles = "ADMIN")
     void remplacement_enPut() throws Exception {
-        mvc.perform(put("/api/v1/produits/1").header("If-Match", "\"0\"").contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
+        mvc.perform(put(uri("CLAVIER-01")).header("If-Match", "\"0\"")
+                        .contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nomProduit", is("Webcam")));
     }
@@ -108,7 +93,7 @@ class ContratRestP2Test {
     @WithMockUser(roles = "ADMIN")
     void remplacement_produitInconnu_renvoie404SansCreer() throws Exception {
         long avant = repo.count();
-        mvc.perform(put("/api/v1/produits/999").contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
+        mvc.perform(put(INCONNU).contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
                 .andExpect(status().isNotFound());
         assertThat(repo.count()).isEqualTo(avant);
     }
@@ -118,14 +103,15 @@ class ContratRestP2Test {
     @Test
     @WithMockUser(roles = "ADMIN")
     void suppression_renvoie204() throws Exception {
-        mvc.perform(delete("/api/v1/produits/1")).andExpect(status().isNoContent());
-        assertThat(repo.existsById(1L)).isFalse();
+        var id = id("CLAVIER-01");
+        mvc.perform(delete("/api/v1/produits/" + id)).andExpect(status().isNoContent());
+        assertThat(repo.existsById(id)).isFalse();
     }
 
     @Test
     @WithMockUser(roles = "ADMIN")
     void suppression_produitInconnu_renvoie404() throws Exception {
-        mvc.perform(delete("/api/v1/produits/999")).andExpect(status().isNotFound());
+        mvc.perform(delete(INCONNU)).andExpect(status().isNotFound());
     }
 
     // A4, C4, C5 : action metier en sous-ressource, 404 et 422
@@ -133,7 +119,7 @@ class ContratRestP2Test {
     @Test
     @WithMockUser(roles = "USER")
     void sortieDeStock_enSousRessource() throws Exception {
-        mvc.perform(post("/api/v1/produits/1/sorties-stock")
+        mvc.perform(post(uri("CLAVIER-01") + "/sorties-stock")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"quantite\":5}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stock", is(45)));
@@ -142,7 +128,7 @@ class ContratRestP2Test {
     @Test
     @WithMockUser(roles = "USER")
     void sortieDeStock_produitInconnu_renvoie404() throws Exception {
-        mvc.perform(post("/api/v1/produits/999/sorties-stock")
+        mvc.perform(post(INCONNU + "/sorties-stock")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"quantite\":1}"))
                 .andExpect(status().isNotFound());
     }
@@ -151,7 +137,7 @@ class ContratRestP2Test {
 
     @Test
     void produitInconnu_renvoie404() throws Exception {
-        mvc.perform(get("/api/v1/produits/999")).andExpect(status().isNotFound())
+        mvc.perform(get(INCONNU)).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status", is(404)));
     }
 

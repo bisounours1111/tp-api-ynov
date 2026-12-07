@@ -31,6 +31,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/error").permitAll()
+                        // Documentation OpenAPI : publique
+                        .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
+                                "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         // Statistiques : administrateur (avant la regle de lecture publique, qui la couvrirait)
                         .requestMatchers(HttpMethod.GET, "/api/v1/produits/statistiques").hasRole(ADMIN)
                         // Lecture du catalogue : publique

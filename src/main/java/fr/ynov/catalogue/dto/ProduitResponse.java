@@ -1,8 +1,11 @@
 package fr.ynov.catalogue.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import fr.ynov.catalogue.model.Produit;
+import fr.ynov.catalogue.model.StatutProduit;
+
+import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Representation publique d'un produit.
@@ -10,14 +13,14 @@ import fr.ynov.catalogue.model.Produit;
  * La version n'est pas dans le corps : elle est exposee dans l'en-tete ETag.
  */
 public record ProduitResponse(
-        Long id,
+        UUID id,
         String nomProduit,
         String reference,
-        @JsonProperty("prix_unitaire") double prixUnitaire,
+        double prixUnitaire,
         int stock,
         String categorie,
-        String dateCreation,
-        int statutCode,
+        Instant dateCreation,
+        StatutProduit statut,
         @JsonIgnore Long version
 ) {
 
@@ -26,11 +29,11 @@ public record ProduitResponse(
                 p.getId(),
                 p.getNomProduit(),
                 p.getReference(),
-                p.getPrix_unitaire(),
+                p.getPrixUnitaire(),
                 p.getStock(),
                 p.getCategorie(),
                 p.getDateCreation(),
-                p.getStatutCode(),
+                p.getStatut(),
                 p.getVersion()
         );
     }

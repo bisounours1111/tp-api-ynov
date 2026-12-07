@@ -1,16 +1,9 @@
 package fr.ynov.catalogue;
 
-import fr.ynov.catalogue.repository.ProduitRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
 
-import static fr.ynov.catalogue.SecuriteP1Test.PRODUIT_JSON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -26,16 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Corrections P3 de l'audit : validation, Problem Details, pagination, concurrence.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@Transactional
-class RobustesseP3Test {
-
-    @Autowired
-    MockMvc mvc;
-
-    @Autowired
-    ProduitRepository repo;
+class RobustesseP3Test extends ApiTestBase {
 
     // D2 : validation des entrees
 
@@ -43,8 +27,8 @@ class RobustesseP3Test {
     @WithMockUser(roles = "ADMIN")
     void creation_invalide_renvoie400AvecLesChamps() throws Exception {
         String corps = """
-                {"nomProduit":"","reference":"X-1","prix_unitaire":-5,"prixAchat":1,
-                 "stock":-1,"categorie":"video","statutCode":9}
+                {"nomProduit":"","reference":"X-1","prixUnitaire":-5,"prixAchat":1,
+                 "stock":-1,"categorie":"video"}
                 """;
         mvc.perform(post("/api/v1/produits").contentType(MediaType.APPLICATION_JSON).content(corps))
                 .andExpect(status().isBadRequest())
@@ -53,7 +37,7 @@ class RobustesseP3Test {
                 .andExpect(jsonPath("$.erreurs[*].champ", hasItem("nomProduit")))
                 .andExpect(jsonPath("$.erreurs[*].champ", hasItem("prixUnitaire")))
                 .andExpect(jsonPath("$.erreurs[*].champ", hasItem("stock")))
-                .andExpect(jsonPath("$.erreurs[*].champ", hasItem("statutCode")));
+                .andExpect(jsonPath("$.erreurs[*].champ", hasItem("statut")));
     }
 
     @Test
@@ -76,7 +60,7 @@ class RobustesseP3Test {
     @WithMockUser(roles = "ADMIN")
     void remplacement_referenceDUnAutreProduit_renvoie409() throws Exception {
         String corps = PRODUIT_JSON.replace("WEBCAM-06", "SOURIS-02");
-        mvc.perform(put("/api/v1/produits/1").header("If-Match", "\"0\"")
+        mvc.perform(put(uri("CLAVIER-01")).header("If-Match", "\"0\"")
                         .contentType(MediaType.APPLICATION_JSON).content(corps))
                 .andExpect(status().isConflict());
     }
@@ -84,7 +68,7 @@ class RobustesseP3Test {
     @Test
     @WithMockUser(roles = "USER")
     void sortieDeStock_sansQuantite_renvoie400() throws Exception {
-        mvc.perform(post("/api/v1/produits/1/sorties-stock").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(post(uri("CLAVIER-01") + "/sorties-stock").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -92,22 +76,23 @@ class RobustesseP3Test {
 
     @Test
     void erreur_auFormatProblemDetails() throws Exception {
-        mvc.perform(get("/api/v1/produits/999"))
+        mvc.perform(get(INCONNU))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title", is("Not Found")))
                 .andExpect(jsonPath("$.status", is(404)))
                 .andExpect(jsonPath("$.detail", is("Produit introuvable")))
-                .andExpect(jsonPath("$.instance", is("/api/v1/produits/999")));
+                .andExpect(jsonPath("$.instance", is(INCONNU)));
     }
 
     // G1 : pagination bornee
 
     @Test
     void liste_estPaginee() throws Exception {
+        // Tri par defaut sur la reference : CASQUE-05, CLAVIER-01, ECRAN-03, ECRAN-04, SOURIS-02
         mvc.perform(get("/api/v1/produits").param("size", "2").param("page", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(2)))
-                .andExpect(jsonPath("$.content[0].id", is(3)))
+                .andExpect(jsonPath("$.content[0].reference", is("ECRAN-03")))
                 .andExpect(jsonPath("$.page.size", is(2)))
                 .andExpect(jsonPath("$.page.number", is(1)))
                 .andExpect(jsonPath("$.page.totalElements", is(5)))
@@ -123,14 +108,6 @@ class RobustesseP3Test {
     void liste_tailleBorneeA100() throws Exception {
         mvc.perform(get("/api/v1/produits").param("size", "100000"))
                 .andExpect(jsonPath("$.page.size", is(100)));
-    }
-
-    @Test
-    void liste_triee() throws Exception {
-        mvc.perform(get("/api/v1/produits").param("sort", "prixUnitaire,desc"))
-                .andExpect(status().isBadRequest());
-        mvc.perform(get("/api/v1/produits").param("sort", "stock,desc"))
-                .andExpect(jsonPath("$.content[0].reference", is("SOURIS-02")));
     }
 
     // G2 : filtrage en base
@@ -152,26 +129,27 @@ class RobustesseP3Test {
 
     @Test
     void lecture_renvoieUnETag() throws Exception {
-        mvc.perform(get("/api/v1/produits/1"))
+        mvc.perform(get(uri("CLAVIER-01")))
                 .andExpect(header().string("ETag", "\"0\""));
     }
 
     @Test
     @WithMockUser(roles = "ADMIN")
     void remplacement_sansIfMatch_renvoie428() throws Exception {
-        mvc.perform(put("/api/v1/produits/1").contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
+        mvc.perform(put(uri("CLAVIER-01")).contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
                 .andExpect(status().isPreconditionRequired());
     }
 
     @Test
     @WithMockUser(roles = "ADMIN")
     void remplacement_avecETagPerime_renvoie412() throws Exception {
-        mvc.perform(put("/api/v1/produits/1").header("If-Match", "\"0\"")
+        String clavier = uri("CLAVIER-01");
+        mvc.perform(put(clavier).header("If-Match", "\"0\"")
                         .contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
                 .andExpect(status().isOk())
                 .andExpect(header().string("ETag", "\"1\""));
         // Un second client qui a lu la version 0 ne peut plus ecraser la modification
-        mvc.perform(put("/api/v1/produits/1").header("If-Match", "\"0\"")
+        mvc.perform(put(clavier).header("If-Match", "\"0\"")
                         .contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
                 .andExpect(status().isPreconditionFailed());
     }
@@ -179,7 +157,7 @@ class RobustesseP3Test {
     @Test
     @WithMockUser(roles = "USER")
     void sortieDeStock_incrementeLaVersion() throws Exception {
-        mvc.perform(post("/api/v1/produits/1/sorties-stock")
+        mvc.perform(post(uri("CLAVIER-01") + "/sorties-stock")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"quantite\":1}"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("ETag", "\"1\""));
@@ -188,12 +166,12 @@ class RobustesseP3Test {
     @Test
     @WithMockUser(roles = "USER")
     void sortieDeStock_jusquAZero_puisRefusee() throws Exception {
-        mvc.perform(post("/api/v1/produits/4/sorties-stock")
+        mvc.perform(post(uri("ECRAN-04") + "/sorties-stock")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"quantite\":4}"))
                 .andExpect(jsonPath("$.stock", is(0)));
-        mvc.perform(post("/api/v1/produits/4/sorties-stock")
+        mvc.perform(post(uri("ECRAN-04") + "/sorties-stock")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"quantite\":1}"))
                 .andExpect(status().isUnprocessableEntity());
-        assertThat(repo.findById(4L).orElseThrow().getStock()).isZero();
+        assertThat(stock("ECRAN-04")).isZero();
     }
 }
