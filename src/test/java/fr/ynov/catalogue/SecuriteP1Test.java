@@ -61,10 +61,10 @@ class SecuriteP1Test {
 
     @Test
     @WithMockUser(roles = "USER")
-    void sortieDeStock_quantiteNegative_estRefusee() throws Exception {
+    void sortieDeStock_quantiteNegative_renvoie400() throws Exception {
         mvc.perform(post("/api/v1/produits/1/sorties-stock")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"quantite\":-10}"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -92,7 +92,7 @@ class SecuriteP1Test {
     @WithMockUser(roles = "ADMIN")
     void remplacement_neChangeNiLIdNiLaDateDeCreation() throws Exception {
         String corps = PRODUIT_JSON.replace("{", "{\"id\":2,\"dateCreation\":\"01/01/1970 00h00\",");
-        mvc.perform(put("/api/v1/produits/1").contentType(MediaType.APPLICATION_JSON).content(corps))
+        mvc.perform(put("/api/v1/produits/1").header("If-Match", "\"0\"").contentType(MediaType.APPLICATION_JSON).content(corps))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id", is(1)))
                 .andExpect(jsonPath("$.dateCreation", is("01/09/2026 09h00")));
@@ -102,8 +102,8 @@ class SecuriteP1Test {
     @Test
     void lecture_nExposePasLePrixAchat() throws Exception {
         mvc.perform(get("/api/v1/produits"))
-                .andExpect(jsonPath("$[0].prixAchat").doesNotExist())
-                .andExpect(jsonPath("$[0].prix_unitaire").exists());
+                .andExpect(jsonPath("$.content[0].prixAchat").doesNotExist())
+                .andExpect(jsonPath("$.content[0].prix_unitaire").exists());
         mvc.perform(get("/api/v1/produits/1"))
                 .andExpect(jsonPath("$.prixAchat").doesNotExist());
     }

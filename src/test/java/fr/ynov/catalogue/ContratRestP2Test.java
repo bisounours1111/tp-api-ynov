@@ -44,7 +44,7 @@ class ContratRestP2Test {
     void lister_renvoieTousLesProduits() throws Exception {
         mvc.perform(get("/api/v1/produits"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(5)));
+                .andExpect(jsonPath("$.content", hasSize(5)));
     }
 
     @Test
@@ -66,15 +66,15 @@ class ContratRestP2Test {
     void recherche_parCategorie() throws Exception {
         mvc.perform(get("/api/v1/produits").param("categorie", "ecrans"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(2)))
-                .andExpect(jsonPath("$[*].categorie", everyItem(is("ecrans"))));
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[*].categorie", everyItem(is("ecrans"))));
     }
 
     @Test
     void recherche_parMotCle() throws Exception {
         mvc.perform(get("/api/v1/produits").param("q", "SOURIS"))
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].reference", is("SOURIS-02")));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].reference", is("SOURIS-02")));
     }
 
     // C2 : creation en 201 + Location
@@ -99,7 +99,7 @@ class ContratRestP2Test {
     @Test
     @WithMockUser(roles = "ADMIN")
     void remplacement_enPut() throws Exception {
-        mvc.perform(put("/api/v1/produits/1").contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
+        mvc.perform(put("/api/v1/produits/1").header("If-Match", "\"0\"").contentType(MediaType.APPLICATION_JSON).content(PRODUIT_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nomProduit", is("Webcam")));
     }
