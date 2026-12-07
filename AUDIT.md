@@ -114,8 +114,22 @@ Severity: 🔴 critical (security or data integrity) · 🟠 major (REST contrac
   - D1: request/response DTOs; `id` and `dateCreation` are server-controlled, `prixAchat` is never returned; update returns 404 instead of creating.
   - E2: no stack trace, exception name or internal message; errors use Problem Details (`application/problem+json`).
   - F1: `/tout` no longer returns the configuration.
-  - F2: Spring Security with HTTP Basic: catalogue reads are public, stock decrement needs `USER` or `ADMIN`, writes and `/tout` need `ADMIN`, everything else is denied. Passwords come from `APP_USER_PASSWORD` / `APP_ADMIN_PASSWORD` (dev defaults only).
-- P2, P3, P4: not started. Routes are unchanged on purpose: renaming them is P2.
+  - F2: Spring Security with HTTP Basic: catalogue reads are public, stock decrement needs `USER` or `ADMIN`, writes and statistics need `ADMIN`, everything else is denied. Passwords come from `APP_USER_PASSWORD` / `APP_ADMIN_PASSWORD` (dev defaults only).
+- **P2 done** (branch `fix/p2-rest-contract`), covered by `ContratRestP2Test` (17 tests). The old routes are removed: this is a breaking change, hence the `v1` prefix.
+
+  | Old route | New route | Success code |
+  |---|---|---|
+  | `GET /api/getAllProduits` | `GET /api/v1/produits` | 200 |
+  | `POST /api/searchProduits` | `GET /api/v1/produits?categorie=…&q=…` | 200 |
+  | `GET /api/getProduitById?id=` | `GET /api/v1/produits/{id}` | 200, 404 |
+  | `POST /api/createProduit` | `POST /api/v1/produits` | 201 + `Location` |
+  | `POST /api/updateProduit` | `PUT /api/v1/produits/{id}` | 200, 404 |
+  | `GET /api/deleteProduit?id=` | `DELETE /api/v1/produits/{id}` | 204, 404 |
+  | `GET /api/Produit/decrementerStock?id=&qte=` | `POST /api/v1/produits/{id}/sorties-stock` with `{"quantite": n}` | 200, 404, 422 |
+  | `GET /api/tout` | `GET /api/v1/produits/statistiques` (`ADMIN`) | 200 |
+
+  Responses are now the resource itself, without the `status/message/data` envelope. Malformed JSON returns 400 and a wrong `Content-Type` returns 415.
+- P3, P4: not started.
 
 Explicit grading criteria from the course:
 1. URI and method conventions respected → **not compliant** (A1–A4, B1–B4)
