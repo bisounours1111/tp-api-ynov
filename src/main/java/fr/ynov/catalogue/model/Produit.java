@@ -1,9 +1,11 @@
 package fr.ynov.catalogue.model;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Version;
 
 @Entity
 public class Produit {
@@ -12,7 +14,12 @@ public class Produit {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** Verrou optimiste : incremente a chaque modification, expose en ETag. */
+    @Version
+    private Long version;
+
     private String nomProduit;
+    @Column(unique = true, nullable = false)
     private String reference;
     private double prix_unitaire;
     private double prixAchat;
@@ -42,6 +49,10 @@ public class Produit {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public String getNomProduit() {

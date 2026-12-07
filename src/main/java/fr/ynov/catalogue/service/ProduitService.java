@@ -5,7 +5,10 @@ import fr.ynov.catalogue.dto.ProduitResponse;
 import fr.ynov.catalogue.dto.StatistiquesResponse;
 import fr.ynov.catalogue.model.Produit;
 import fr.ynov.catalogue.repository.ProduitRepository;
+import fr.ynov.catalogue.repository.ProduitSpecifications;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,8 +16,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
 
 @Service
 public class ProduitService {
@@ -22,40 +23,49 @@ public class ProduitService {
     @Autowired
     ProduitRepository repo;
 
-    public List<ProduitResponse> chercher(String categorie, String motCle) {
-        List<ProduitResponse> resultat = new ArrayList<>();
-        for (Produit p : repo.findAll()) {
-            boolean ok = true;
-            if (categorie != null && !categorie.equals(p.getCategorie())) {
-                ok = false;
-            }
-            if (motCle != null && !p.getNomProduit().toLowerCase().contains(motCle.toLowerCase())) {
-                ok = false;
-            }
-            if (ok) {
-                resultat.add(ProduitResponse.from(p));
-            }
-        }
-        return resultat;
+    @Transactional(readOnly = true)
+    public Page<ProduitResponse> chercher(String categorie, String motCle, Pageable pageable) {
+        return repo.findAll(ProduitSpecifications.filtrer(categorie, motCle), pageable).map(ProduitResponse::from);
     }
 
+    @Transactional(readOnly = true)
     public ProduitResponse trouver(Long id) {
         return ProduitResponse.from(charger(id));
     }
 
+    @Transactional
     public ProduitResponse creer(ProduitRequest requete) {
+        if (repo.existsByReference(requete.reference())) {
+            throw referenceDejaUtilisee();
+        }
         Produit p = new Produit();
         appliquer(p, requete);
         p.setDateCreation(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH'h'mm")));
-        return ProduitResponse.from(repo.save(p));
+        return ProduitResponse.from(repo.saveAndFlush(p));
     }
 
-    public ProduitResponse remplacer(Long id, ProduitRequest requete) {
+    /**
+     * Remplace un produit si sa version courante correspond a celle attendue par le client (If-Match).
+     */
+    @Transactional
+    public ProduitResponse remplacer(Long id, String ifMatch, ProduitRequest requete) {
         Produit p = charger(id);
+        if (ifMatch == null) {
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED,
+                    "En-tete If-Match obligatoire : renvoyer l'ETag obtenu par GET");
+        }
+        if (!versionCorrespond(ifMatch, p.getVersion())) {
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED,
+                    "Le produit a ete modifie depuis votre lecture");
+        }
+        if (repo.existsByReferenceAndIdNot(requete.reference(), id)) {
+            throw referenceDejaUtilisee();
+        }
         appliquer(p, requete);
-        return ProduitResponse.from(repo.save(p));
+        return ProduitResponse.from(repo.saveAndFlush(p));
     }
 
+    @Transactional
     public void supprimer(Long id) {
         if (!repo.existsById(id)) {
             throw introuvable();
@@ -65,32 +75,43 @@ public class ProduitService {
 
     @Transactional
     public ProduitResponse sortirDuStock(Long id, int quantite) {
-        Produit p = charger(id);
-        if (quantite <= 0) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "La quantite doit etre positive");
-        }
-        if (quantite > p.getStock()) {
+        if (repo.decrementerStock(id, quantite) == 0) {
+            if (!repo.existsById(id)) {
+                throw introuvable();
+            }
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Stock insuffisant");
         }
-        p.setStock(p.getStock() - quantite);
-        return ProduitResponse.from(repo.save(p));
+        return ProduitResponse.from(charger(id));
     }
 
+    @Transactional(readOnly = true)
     public StatistiquesResponse statistiques() {
-        List<Produit> produits = repo.findAll();
-        double valeurStock = 0;
-        for (Produit p : produits) {
-            valeurStock = valeurStock + p.getPrixAchat() * p.getStock();
-        }
-        return new StatistiquesResponse(produits.size(), valeurStock);
+        return new StatistiquesResponse((int) repo.compter(), repo.valeurStockAuPrixAchat());
     }
 
     private Produit charger(Long id) {
         return repo.findById(id).orElseThrow(ProduitService::introuvable);
     }
 
+    /** Accepte "*", "3", "\"3\"" et "W/\"3\"". */
+    private static boolean versionCorrespond(String ifMatch, Long version) {
+        String valeur = ifMatch.trim();
+        if (valeur.equals("*")) {
+            return true;
+        }
+        if (valeur.startsWith("W/")) {
+            valeur = valeur.substring(2);
+        }
+        valeur = valeur.replace("\"", "");
+        return valeur.equals(String.valueOf(version));
+    }
+
     private static ResponseStatusException introuvable() {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable");
+    }
+
+    private static ResponseStatusException referenceDejaUtilisee() {
+        return new ResponseStatusException(HttpStatus.CONFLICT, "Cette reference est deja utilisee");
     }
 
     private static void appliquer(Produit p, ProduitRequest requete) {
