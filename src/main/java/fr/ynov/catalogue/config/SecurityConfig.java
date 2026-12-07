@@ -31,14 +31,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/error").permitAll()
+                        // Statistiques : administrateur (avant la regle de lecture publique, qui la couvrirait)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/produits/statistiques").hasRole(ADMIN)
                         // Lecture du catalogue : publique
-                        .requestMatchers(HttpMethod.GET, "/api/getAllProduits", "/api/getProduitById").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/searchProduits").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/produits", "/api/v1/produits/*").permitAll()
                         // Sortie de stock : utilisateur authentifie
-                        .requestMatchers("/api/Produit/decrementerStock").hasAnyRole(USER, ADMIN)
-                        // Ecriture du catalogue et statistiques : administrateur
-                        .requestMatchers("/api/createProduit", "/api/updateProduit", "/api/deleteProduit", "/api/tout")
-                        .hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/produits/*/sorties-stock").hasAnyRole(USER, ADMIN)
+                        // Ecriture du catalogue : administrateur
+                        .requestMatchers(HttpMethod.POST, "/api/v1/produits").hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/produits/*").hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/produits/*").hasRole(ADMIN)
                         // Tout le reste est refuse par defaut
                         .anyRequest().denyAll()
                 );

@@ -2,7 +2,7 @@ package fr.ynov.catalogue.service;
 
 import fr.ynov.catalogue.dto.ProduitRequest;
 import fr.ynov.catalogue.dto.ProduitResponse;
-import fr.ynov.catalogue.dto.ProduitUpdateRequest;
+import fr.ynov.catalogue.dto.StatistiquesResponse;
 import fr.ynov.catalogue.model.Produit;
 import fr.ynov.catalogue.repository.ProduitRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,60 +14,13 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class ProduitService {
 
     @Autowired
     ProduitRepository repo;
-
-    public List<ProduitResponse> tous() {
-        return repo.findAll().stream().map(ProduitResponse::from).toList();
-    }
-
-    public ProduitResponse trouver(Long id) {
-        return ProduitResponse.from(charger(id));
-    }
-
-    public Map<String, Object> creer(ProduitRequest requete) {
-        Produit p = new Produit();
-        appliquer(p, requete.nomProduit(), requete.reference(), requete.prixUnitaire(), requete.prixAchat(),
-                requete.stock(), requete.categorie(), requete.statutCode());
-        p.setDateCreation(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH'h'mm")));
-        repo.save(p);
-        Map<String, Object> resultat = new HashMap<>();
-        resultat.put("status", "ok");
-        resultat.put("message", "Produit cree");
-        resultat.put("data", ProduitResponse.from(p));
-        return resultat;
-    }
-
-    public ProduitResponse modifier(ProduitUpdateRequest requete) {
-        if (requete.id() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "L'id du produit est obligatoire");
-        }
-        Produit p = charger(requete.id());
-        appliquer(p, requete.nomProduit(), requete.reference(), requete.prixUnitaire(), requete.prixAchat(),
-                requete.stock(), requete.categorie(), requete.statutCode());
-        return ProduitResponse.from(repo.save(p));
-    }
-
-    @Transactional
-    public int decrementerStock(Long id, int qte) {
-        Produit p = charger(id);
-        if (qte <= 0) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "La quantite doit etre positive");
-        }
-        if (qte > p.getStock()) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Stock insuffisant");
-        }
-        p.setStock(p.getStock() - qte);
-        repo.save(p);
-        return p.getStock();
-    }
 
     public List<ProduitResponse> chercher(String categorie, String motCle) {
         List<ProduitResponse> resultat = new ArrayList<>();
@@ -86,19 +39,67 @@ public class ProduitService {
         return resultat;
     }
 
-    private Produit charger(Long id) {
-        return repo.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable"));
+    public ProduitResponse trouver(Long id) {
+        return ProduitResponse.from(charger(id));
     }
 
-    private static void appliquer(Produit p, String nomProduit, String reference, double prixUnitaire,
-                                  double prixAchat, int stock, String categorie, int statutCode) {
-        p.setNomProduit(nomProduit);
-        p.setReference(reference);
-        p.setPrix_unitaire(prixUnitaire);
-        p.setPrixAchat(prixAchat);
-        p.setStock(stock);
-        p.setCategorie(categorie);
-        p.setStatutCode(statutCode);
+    public ProduitResponse creer(ProduitRequest requete) {
+        Produit p = new Produit();
+        appliquer(p, requete);
+        p.setDateCreation(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH'h'mm")));
+        return ProduitResponse.from(repo.save(p));
+    }
+
+    public ProduitResponse remplacer(Long id, ProduitRequest requete) {
+        Produit p = charger(id);
+        appliquer(p, requete);
+        return ProduitResponse.from(repo.save(p));
+    }
+
+    public void supprimer(Long id) {
+        if (!repo.existsById(id)) {
+            throw introuvable();
+        }
+        repo.deleteById(id);
+    }
+
+    @Transactional
+    public ProduitResponse sortirDuStock(Long id, int quantite) {
+        Produit p = charger(id);
+        if (quantite <= 0) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "La quantite doit etre positive");
+        }
+        if (quantite > p.getStock()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Stock insuffisant");
+        }
+        p.setStock(p.getStock() - quantite);
+        return ProduitResponse.from(repo.save(p));
+    }
+
+    public StatistiquesResponse statistiques() {
+        List<Produit> produits = repo.findAll();
+        double valeurStock = 0;
+        for (Produit p : produits) {
+            valeurStock = valeurStock + p.getPrixAchat() * p.getStock();
+        }
+        return new StatistiquesResponse(produits.size(), valeurStock);
+    }
+
+    private Produit charger(Long id) {
+        return repo.findById(id).orElseThrow(ProduitService::introuvable);
+    }
+
+    private static ResponseStatusException introuvable() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable");
+    }
+
+    private static void appliquer(Produit p, ProduitRequest requete) {
+        p.setNomProduit(requete.nomProduit());
+        p.setReference(requete.reference());
+        p.setPrix_unitaire(requete.prixUnitaire());
+        p.setPrixAchat(requete.prixAchat());
+        p.setStock(requete.stock());
+        p.setCategorie(requete.categorie());
+        p.setStatutCode(requete.statutCode());
     }
 }
