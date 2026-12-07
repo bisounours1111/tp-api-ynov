@@ -1,0 +1,113 @@
+# `catalogue-api` audit
+
+Reference: *Webservices* course (Utopios), section 02 "REST APIs", and OWASP API Security Top 10 (2023).
+Scope: `ProduitController`, `ProduitService`, `Produit`, `application.properties`.
+
+Current Richardson maturity level: **between 0 and 1**. URIs contain verbs, almost everything returns 200, and `POST` is used as a catch-all. The course targets **level 2**.
+
+---
+
+## 1. Endpoint inventory
+
+| # | Current endpoint | Problems | Recommended target |
+|---|---|---|---|
+| E1 | `GET /api/getAllProduits` | verb in URI, whole collection returned without pagination, entity exposed | `GET /api/v1/produits?page=0&size=20` |
+| E2 | `GET /api/getProduitById?id=` | verb, id in query param, 200 on error | `GET /api/v1/produits/{id}` |
+| E3 | `POST /api/createProduit` | verb, 200 instead of 201 + `Location`, `status/message/data` envelope | `POST /api/v1/produits` |
+| E4 | `POST /api/updateProduit` | verb, POST instead of PUT/PATCH, id in body, creates when id is missing | `PUT` or `PATCH /api/v1/produits/{id}` |
+| E5 | `GET /api/deleteProduit?id=` | **delete via GET** (a safe method), 200 + plain text | `DELETE /api/v1/produits/{id}` → 204 |
+| E6 | `POST /api/searchProduits` | search via POST with a body, filtering done in memory | `GET /api/v1/produits?categorie=…&q=…` |
+| E7 | `GET /api/Produit/decrementerStock?id=&qte=` | **update via GET**, verb, uppercase, singular | `POST /api/v1/produits/{id}/sorties-stock` |
+| E8 | `GET /api/tout` | not a domain name, configuration leak, whole collection | remove; `GET /api/v1/produits/statistiques` restricted to a role |
+
+---
+
+## 2. Findings
+
+Severity: 🔴 critical (security or data integrity) · 🟠 major (REST contract broken) · 🟡 minor
+
+### A. Resources and URIs
+
+- **A1 🟠 Verbs in URIs** (E1 to E7): `getAllProduits`, `createProduit`, `deleteProduit`, etc. Course rule: *nouns, not verbs* (`POST /createOrder` → `POST /orders`).
+- **A2 🟠 Identifier in query param** (E2, E5, E7): `?id=42`. Rule: *identifier in the path* (`/orders/42`).
+- **A3 🟡 Inconsistent singular and casing**: `/api/Produit/...` is uppercase and singular, while the other routes are plural or have no resource name. Rule: *plural, lowercase, kebab-case*.
+- **A4 🟠 Business action as a verb** (E7): `decrementerStock`. Rule: *business action as a sub-resource* (`/orders/42/cancelOrder` → `/orders/42/cancellation`), so here `POST /produits/{id}/sorties-stock`.
+- **A5 🟡 Catch-all endpoint** (E8 `/tout`): it models no resource of the domain.
+
+### B. HTTP methods: safety and idempotency
+
+- **B1 🔴 `GET` that deletes** (E5): `GET` must be **safe**. A crawler, a browser prefetch or a proxy replay is enough to wipe products.
+- **B2 🔴 `GET` that changes stock** (E7): same problem, and the call is **not idempotent**. Every replay or cached call removes stock again.
+- **B3 🟠 `POST` for updates** (E4): use `PUT` (idempotent, full replacement) or `PATCH` (partial).
+- **B4 🟠 `POST` for search** (E6): a read uses `GET` with filters as query params, which makes it cacheable and bookmarkable.
+
+### C. Status codes
+
+- **C1 🔴 200 with an error in the body** (E2): `{"status":"error", ...}` is returned with 200. This is the anti-pattern the course names (*200 OK with `success:false`*). It should be **404**.
+- **C2 🟠 Creation returns 200** (E3): it should be **201 Created + `Location: /api/v1/produits/{id}` header**.
+- **C3 🟠 Delete returns 200 with plain text** (E5): it should be **204 No Content**. An unknown id also returns "Produit supprime": `deleteById` does not throw in Spring Data 3, so the response lies.
+- **C4 🟠 500 on a missing resource** (E7): `findById(id).get()` throws `NoSuchElementException`, which gives a 500 instead of a **404**.
+- **C5 🟠 No 422 on business rule violations** (E7): stock can go below zero, with a negative `qte` or one greater than the stock. It should be **422** (business rule violated) or **409**.
+- **C6 🟡 No 400 on invalid input**: without validation (see D2), a negative price or an empty name goes through with 200.
+
+### D. Exposed model: DTOs and validation
+
+- **D1 🔴 JPA entity exposed directly** (E1 to E4, E6, E8), both as input and output. The course states it explicitly: *never expose a JPA entity* (OWASP **API3**, mass assignment and field leakage).
+  - **Mass assignment**: the client sets `id`, `dateCreation` and `statutCode`. A `POST /createProduit` with `"id": 1` **overwrites product 1**, because `save()` performs a merge.
+  - **Field leakage**: `prixAchat`, i.e. the supplier price and therefore the margin, is sent to every client.
+- **D2 🟠 No validation**: no `spring-boot-starter-validation`, no `@Valid`, no constraints (`@NotBlank`, `@Positive`, `@PositiveOrZero`…). The reference is not unique and stock can become negative.
+- **D3 🟠 Update without an id in the path** (E4): without an `id` in the body, `save()` **creates** a new product. A `PUT /produits/{id}` must return 404 when the resource does not exist.
+- **D4 🟡 Inconsistent response envelopes**: depending on the endpoint, you get the entity, `Map{status,message,data}`, `Map{status,stock_restant}`, plain text or `Object`. The contract is not predictable. Use typed DTOs and no `Object`/`Map` return types.
+
+### E. Error format: Problem Details (RFC 9457)
+
+- **E1 🟠 Custom error format** (E2): use `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`. Enable `spring.mvc.problemdetails.enabled=true` and add a `@RestControllerAdvice`.
+- **E2 🔴 Internal information leak** (OWASP **API8**, security misconfiguration):
+  - `server.error.include-stacktrace=always` and `include-exception=true` expose the full stack trace and internal class names on every 500.
+  - E2 returns `e.toString()`, for example `java.util.NoSuchElementException: No value present`, i.e. an internal class name.
+
+### F. Security
+
+- **F1 🔴 Configuration leak** (E8 `/tout`): the JDBC URL, the database technical user and the Java version are public. That is free reconnaissance for an attacker (**API8**).
+- **F2 🔴 No authentication or authorization**: anyone can create, update or delete. The course requires authorization **by role and by object**, for example delete restricted to `ADMIN` (OWASP **API1/API5**).
+- **F3 🟠 Guessable sequential identifiers** (`IDENTITY`: 1, 2, 3…): trivial enumeration. The course recommends **UUIDs** against BOLA (**API1**).
+- **F4 🟠 Sensitive statistics exposed**: `valeurStockAuPrixAchat` is confidential business data, and it is public.
+
+### G. Pagination, filtering, sorting
+
+- **G1 🟠 Whole collections returned** (E1, E6, E8). Rule: *never return a whole collection*, and always cap the page size (OWASP **API4**, resource consumption).
+- **G2 🟠 In-memory filtering** (E6): `findAll()` followed by a Java loop. It does not scale. Do it in the database (derived queries or `Specification`).
+- **G3 🟡 No sorting**: support `?sort=-prixUnitaire,nomProduit`, for example.
+
+### H. Caching and concurrency
+
+- **H1 🟠 Lost updates** (E4, E7): no `ETag` and no `@Version`. Two clients updating in parallel overwrite each other, and E7's read-modify-write has a race condition on stock. Use `@Version` + `ETag`/`If-Match` → **412**.
+- **H2 🟡 No conditional caching** on `GET`s: add an `ETag` → 304.
+
+### I. Versioning, documentation, contract
+
+- **I1 🟠 No versioning**: prefix with `/api/v1/…`. Renaming the routes is a **breaking change**, so this is the moment to introduce `v1`.
+- **I2 🟠 No OpenAPI contract**: no springdoc and no Swagger UI, while the course lists it as a deliverable.
+
+### J. Points outside the course reference (general good practice)
+
+- **J1 🟡 Inconsistent JSON naming**: `prix_unitaire` in snake_case next to `prixAchat` in camelCase.
+- **J2 🟡 Magic code**: `statutCode` 1/2/3. Use an enum serialized as text (`EN_VENTE`, `EPUISE`, `RETIRE`). Also, `epuise` is not kept in sync with `stock == 0`.
+- **J3 🟡 Date stored as a `String` in a local format** `"dd/MM/yyyy HH'h'mm"`: not sortable and not interoperable. Use `Instant`/`OffsetDateTime` serialized as ISO 8601.
+- **J4 🟡 Logic in the controller**: E5, E7 and E8 call the repository directly, bypassing the service. On top of that: field injection with `@Autowired`, and `service.modifier` returns a `ResponseEntity` (HTTP layer leaking into the service).
+
+---
+
+## 3. Summary and priorities
+
+| Priority | Findings | Why first |
+|---|---|---|
+| **P1 security and integrity** | B1, B2, D1 (mass assignment), E2, F1, F2 | data loss, information leak, overwritten products |
+| **P2 REST contract** | A1–A4, B3, B4, C1–C5, I1 | explicit grading criteria of the course (URI and method conventions) |
+| **P3 robustness** | D2, D3, E1, G1, G2, H1 | validation, Problem Details, pagination, concurrency |
+| **P4 quality** | D4, F3, G3, H2, I2, J1–J4 | clean contract, documentation, naming |
+
+Explicit grading criteria from the course:
+1. URI and method conventions respected → **not compliant** (A1–A4, B1–B4)
+2. No JPA entity exposed → **not compliant** (D1)
+3. Object-level authorization tests → **missing** (F2), and the project has no tests at all
