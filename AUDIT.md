@@ -107,6 +107,16 @@ Severity: 🔴 critical (security or data integrity) · 🟠 major (REST contrac
 | **P3 robustness** | D2, D3, E1, G1, G2, H1 | validation, Problem Details, pagination, concurrency |
 | **P4 quality** | D4, F3, G3, H2, I2, J1–J4 | clean contract, documentation, naming |
 
+### Remediation status
+
+- **P1 done** (branch `fix/p1-security`), covered by `SecuriteP1Test` (19 tests):
+  - B1, B2: delete is `DELETE`, stock decrement is `POST` and rejects quantities ≤ 0 or above stock (422).
+  - D1: request/response DTOs; `id` and `dateCreation` are server-controlled, `prixAchat` is never returned; update returns 404 instead of creating.
+  - E2: no stack trace, exception name or internal message; errors use Problem Details (`application/problem+json`).
+  - F1: `/tout` no longer returns the configuration.
+  - F2: Spring Security with HTTP Basic: catalogue reads are public, stock decrement needs `USER` or `ADMIN`, writes and `/tout` need `ADMIN`, everything else is denied. Passwords come from `APP_USER_PASSWORD` / `APP_ADMIN_PASSWORD` (dev defaults only).
+- P2, P3, P4: not started. Routes are unchanged on purpose: renaming them is P2.
+
 Explicit grading criteria from the course:
 1. URI and method conventions respected → **not compliant** (A1–A4, B1–B4)
 2. No JPA entity exposed → **not compliant** (D1)
