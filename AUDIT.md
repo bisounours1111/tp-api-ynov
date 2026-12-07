@@ -129,7 +129,15 @@ Severity: 🔴 critical (security or data integrity) · 🟠 major (REST contrac
   | `GET /api/tout` | `GET /api/v1/produits/statistiques` (`ADMIN`) | 200 |
 
   Responses are now the resource itself, without the `status/message/data` envelope. Malformed JSON returns 400 and a wrong `Content-Type` returns 415.
-- P3, P4: not started.
+- **P3 done** (branch `fix/p3-robustness`), covered by `RobustesseP3Test` (17 tests):
+  - D2: Bean Validation on every input (`@NotBlank`, `@Positive`, `@Min/@Max`…). Invalid input returns 400 with the list of invalid fields. `reference` is unique: a duplicate returns 409.
+  - D3: done in P1/P2 (`PUT` on an unknown id returns 404).
+  - E1: every error is `application/problem+json`, including validation errors, unknown sort fields (400), conflicts (409) and unexpected errors (500 with a generic message, details only in the server logs).
+  - G1: the list is paginated (`?page=0&size=20&sort=nomProduit,asc`), 20 items by default, never more than 100. Response format: `{"content": [...], "page": {size, number, totalElements, totalPages}}`.
+  - G2: filtering runs in the database (JPA `Specification`); `%` and `_` typed by the client are escaped.
+  - H1: `@Version` on `Produit`, exposed as `ETag`. `PUT` requires `If-Match` (428 without it, 412 if stale). The stock decrement is a single atomic `UPDATE … WHERE stock >= quantite`: 10 parallel decrements of 1 on a stock of 4 give exactly 4 × 200 and 6 × 422, final stock 0.
+  - Change from P2: a quantity ≤ 0 in a stock decrement is now an invalid input (400) instead of a business rule violation (422). "Stock insuffisant" is still 422.
+- P4: not started.
 
 Explicit grading criteria from the course:
 1. URI and method conventions respected → **not compliant** (A1–A4, B1–B4)
