@@ -4,9 +4,9 @@ import fr.ynov.catalogue.dto.ProduitRequest;
 import fr.ynov.catalogue.dto.ProduitResponse;
 import fr.ynov.catalogue.dto.StatistiquesResponse;
 import fr.ynov.catalogue.model.Produit;
+import fr.ynov.catalogue.model.StatutProduit;
 import fr.ynov.catalogue.repository.ProduitRepository;
 import fr.ynov.catalogue.repository.ProduitSpecifications;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -14,14 +14,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 
 @Service
 public class ProduitService {
 
-    @Autowired
-    ProduitRepository repo;
+    private final ProduitRepository repo;
+
+    public ProduitService(ProduitRepository repo) {
+        this.repo = repo;
+    }
 
     @Transactional(readOnly = true)
     public Page<ProduitResponse> chercher(String categorie, String motCle, Pageable pageable) {
@@ -29,7 +33,7 @@ public class ProduitService {
     }
 
     @Transactional(readOnly = true)
-    public ProduitResponse trouver(Long id) {
+    public ProduitResponse trouver(UUID id) {
         return ProduitResponse.from(charger(id));
     }
 
@@ -40,7 +44,7 @@ public class ProduitService {
         }
         Produit p = new Produit();
         appliquer(p, requete);
-        p.setDateCreation(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH'h'mm")));
+        p.setDateCreation(Instant.now().truncatedTo(ChronoUnit.SECONDS));
         return ProduitResponse.from(repo.saveAndFlush(p));
     }
 
@@ -48,7 +52,7 @@ public class ProduitService {
      * Remplace un produit si sa version courante correspond a celle attendue par le client (If-Match).
      */
     @Transactional
-    public ProduitResponse remplacer(Long id, String ifMatch, ProduitRequest requete) {
+    public ProduitResponse remplacer(UUID id, String ifMatch, ProduitRequest requete) {
         Produit p = charger(id);
         if (ifMatch == null) {
             throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED,
@@ -66,7 +70,7 @@ public class ProduitService {
     }
 
     @Transactional
-    public void supprimer(Long id) {
+    public void supprimer(UUID id) {
         if (!repo.existsById(id)) {
             throw introuvable();
         }
@@ -74,8 +78,8 @@ public class ProduitService {
     }
 
     @Transactional
-    public ProduitResponse sortirDuStock(Long id, int quantite) {
-        if (repo.decrementerStock(id, quantite) == 0) {
+    public ProduitResponse sortirDuStock(UUID id, int quantite) {
+        if (repo.decrementerStock(id, quantite, StatutProduit.EN_VENTE, StatutProduit.EPUISE) == 0) {
             if (!repo.existsById(id)) {
                 throw introuvable();
             }
@@ -89,7 +93,7 @@ public class ProduitService {
         return new StatistiquesResponse((int) repo.compter(), repo.valeurStockAuPrixAchat());
     }
 
-    private Produit charger(Long id) {
+    private Produit charger(UUID id) {
         return repo.findById(id).orElseThrow(ProduitService::introuvable);
     }
 
@@ -117,10 +121,10 @@ public class ProduitService {
     private static void appliquer(Produit p, ProduitRequest requete) {
         p.setNomProduit(requete.nomProduit());
         p.setReference(requete.reference());
-        p.setPrix_unitaire(requete.prixUnitaire());
+        p.setPrixUnitaire(requete.prixUnitaire());
         p.setPrixAchat(requete.prixAchat());
         p.setStock(requete.stock());
         p.setCategorie(requete.categorie());
-        p.setStatutCode(requete.statutCode());
+        p.setStatut(StatutProduit.effectif(requete.statut(), requete.stock()));
     }
 }

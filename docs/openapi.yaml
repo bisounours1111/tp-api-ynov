@@ -1,0 +1,358 @@
+openapi: 3.1.0
+info:
+  title: Catalogue API
+  description: Catalogue de produits. Les erreurs suivent RFC 9457 (application/problem+json).
+  version: v1
+servers:
+- url: http://localhost:8088
+  description: Generated server url
+tags:
+- name: Produits
+  description: Catalogue de produits
+paths:
+  /api/v1/produits/{id}:
+    get:
+      tags:
+      - Produits
+      summary: Lire un produit
+      description: "Renvoie l'ETag du produit. Avec If-None-Match egal a cet ETag,\
+        \ repond 304 sans corps."
+      operationId: trouver
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-None-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Produit trouve
+          headers:
+            ETag:
+              description: Version du produit
+              style: simple
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ProduitResponse"
+        "304":
+          description: Produit inchange depuis l'ETag fourni
+        "404":
+          description: Produit introuvable
+    put:
+      tags:
+      - Produits
+      summary: Remplacer un produit (ADMIN)
+      description: "Exige If-Match avec l'ETag obtenu par GET, pour ne pas ecraser\
+        \ une modification concurrente."
+      operationId: remplacer
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProduitRequest"
+        required: true
+      responses:
+        "200":
+          description: Produit remplace
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ProduitResponse"
+        "404":
+          description: Produit introuvable
+        "409":
+          description: Reference deja utilisee
+        "412":
+          description: "ETag perime : le produit a change"
+        "428":
+          description: En-tete If-Match manquant
+      security:
+      - basicAuth: []
+    delete:
+      tags:
+      - Produits
+      summary: Supprimer un produit (ADMIN)
+      operationId: supprimer
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Produit supprime
+        "404":
+          description: Produit introuvable
+      security:
+      - basicAuth: []
+  /api/v1/produits:
+    get:
+      tags:
+      - Produits
+      summary: Lister et rechercher les produits
+      description: "Liste paginee (20 par defaut, 100 au maximum). Tri possible sur\
+        \ : nomProduit, reference, prixUnitaire, stock, categorie, dateCreation."
+      operationId: lister
+      parameters:
+      - name: categorie
+        in: query
+        description: Categorie exacte
+        required: false
+        schema:
+          type: string
+      - name: q
+        in: query
+        description: "Mot contenu dans le nom, insensible a la casse"
+        required: false
+        schema:
+          type: string
+      - name: pageable
+        in: query
+        required: true
+        schema:
+          $ref: "#/components/schemas/Pageable"
+      responses:
+        "200":
+          description: Page de produits
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PagedModelProduitResponse"
+        "400":
+          description: Critere de tri inconnu
+    post:
+      tags:
+      - Produits
+      summary: Creer un produit (ADMIN)
+      operationId: creer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProduitRequest"
+        required: true
+      responses:
+        "201":
+          description: Produit cree
+          headers:
+            Location:
+              description: URI du produit cree
+              style: simple
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ProduitResponse"
+        "400":
+          description: Donnees invalides
+        "409":
+          description: Reference deja utilisee
+      security:
+      - basicAuth: []
+  /api/v1/produits/{id}/sorties-stock:
+    post:
+      tags:
+      - Produits
+      summary: Sortir une quantite du stock (USER ou ADMIN)
+      description: Operation atomique. Un produit en vente dont le stock tombe a zero
+        passe EPUISE.
+      operationId: sortirDuStock
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SortieStockRequest"
+        required: true
+      responses:
+        "200":
+          description: Stock mis a jour
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ProduitResponse"
+        "400":
+          description: Quantite absente ou negative
+        "404":
+          description: Produit introuvable
+        "422":
+          description: Stock insuffisant
+      security:
+      - basicAuth: []
+  /api/v1/produits/statistiques:
+    get:
+      tags:
+      - Produits
+      summary: Statistiques du catalogue (ADMIN)
+      operationId: statistiques
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/StatistiquesResponse"
+      security:
+      - basicAuth: []
+components:
+  schemas:
+    ProduitRequest:
+      type: object
+      properties:
+        nomProduit:
+          type: string
+          example: Webcam HD
+          maxLength: 100
+          minLength: 0
+        reference:
+          type: string
+          example: WEBCAM-06
+          maxLength: 50
+          minLength: 0
+        prixUnitaire:
+          type: number
+          format: double
+          example: 39.9
+        prixAchat:
+          type: number
+          format: double
+          description: "Prix fournisseur, jamais renvoye par l'API"
+          example: 15.0
+        stock:
+          type: integer
+          format: int32
+          example: 10
+        categorie:
+          type: string
+          example: video
+          maxLength: 50
+          minLength: 0
+        statut:
+          type: string
+          description: EN_VENTE ou RETIRE. EN_VENTE devient EPUISE si le stock est
+            nul.
+          enum:
+          - EN_VENTE
+          - EPUISE
+          - RETIRE
+      required:
+      - categorie
+      - nomProduit
+      - prixAchat
+      - prixUnitaire
+      - reference
+      - statut
+      - stock
+    ProduitResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        nomProduit:
+          type: string
+        reference:
+          type: string
+        prixUnitaire:
+          type: number
+          format: double
+        stock:
+          type: integer
+          format: int32
+        categorie:
+          type: string
+        dateCreation:
+          type: string
+          format: date-time
+        statut:
+          type: string
+          enum:
+          - EN_VENTE
+          - EPUISE
+          - RETIRE
+    SortieStockRequest:
+      type: object
+      properties:
+        quantite:
+          type: integer
+          format: int32
+      required:
+      - quantite
+    Pageable:
+      type: object
+      properties:
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 1
+        sort:
+          type: array
+          items:
+            type: string
+    PageMetadata:
+      type: object
+      properties:
+        size:
+          type: integer
+          format: int64
+        number:
+          type: integer
+          format: int64
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int64
+    PagedModelProduitResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProduitResponse"
+        page:
+          $ref: "#/components/schemas/PageMetadata"
+    StatistiquesResponse:
+      type: object
+      properties:
+        nombreProduits:
+          type: integer
+          format: int32
+        valeurStockAuPrixAchat:
+          type: number
+          format: double
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic

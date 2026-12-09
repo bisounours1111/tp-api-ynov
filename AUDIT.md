@@ -137,7 +137,19 @@ Severity: 🔴 critical (security or data integrity) · 🟠 major (REST contrac
   - G2: filtering runs in the database (JPA `Specification`); `%` and `_` typed by the client are escaped.
   - H1: `@Version` on `Produit`, exposed as `ETag`. `PUT` requires `If-Match` (428 without it, 412 if stale). The stock decrement is a single atomic `UPDATE … WHERE stock >= quantite`: 10 parallel decrements of 1 on a stock of 4 give exactly 4 × 200 and 6 × 422, final stock 0.
   - Change from P2: a quantity ≤ 0 in a stock decrement is now an invalid input (400) instead of a business rule violation (422). "Stock insuffisant" is still 422.
-- P4: not started.
+- **P4 done** (branch `fix/p4-quality`), covered by `QualiteP4Test` (19 tests):
+  - D4: every endpoint returns a typed DTO (`ProduitResponse`, `Page<ProduitResponse>`, `StatistiquesResponse`) or a Problem Details error; no `Map` or `Object` left.
+  - F3: ids are UUIDs. An old numeric id returns 400.
+  - F4: already covered by P1 (statistics are `ADMIN` only).
+  - G3: sorting with `?sort=champ,asc|desc`, default `reference,asc`. Only public fields are sortable: sorting on `prixAchat` returns 400, since it would leak the order of a hidden field.
+  - H2: `GET /produits/{id}` with `If-None-Match` equal to the current `ETag` returns 304 without a body. Public reads send `Cache-Control: no-cache` (store, then revalidate); authenticated responses keep Spring Security's `no-store`.
+  - I2: springdoc. Contract at `/v3/api-docs` (JSON) and `/v3/api-docs.yaml`, UI at `/swagger-ui.html`, every endpoint documented with its status codes and the `basicAuth` scheme. Exported contract: `docs/openapi.yaml`.
+  - J1: JSON in camelCase everywhere (`prix_unitaire` → `prixUnitaire`).
+  - J2: `statut` is an enum (`EN_VENTE`, `EPUISE`, `RETIRE`) serialized as text. `EN_VENTE`/`EPUISE` follow the stock (including in the atomic stock decrement); `RETIRE` is kept whatever the stock.
+  - J3: `dateCreation` is an `Instant`, serialized in ISO 8601 UTC (`2026-09-01T07:00:00Z`), and sortable.
+  - J4: constructor injection; the controller only calls the service, the service no longer returns `ResponseEntity`.
+
+All findings are now fixed. Full suite: 68 tests (P1 16, P2 17, P3 16, P4 19). One P3 test moved to P4 (sorting).
 
 Explicit grading criteria from the course:
 1. URI and method conventions respected → **not compliant** (A1–A4, B1–B4)
